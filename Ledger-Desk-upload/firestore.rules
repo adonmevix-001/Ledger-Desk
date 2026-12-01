@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// LedgerDesk security rules.
+// 1. Replace owner@example.com below with YOUR Google (Gmail) address, in lower case.
+//    Use the same address as ownerEmail in config.js.
+// 2. Firebase console → Firestore Database → Rules → paste this whole file → Publish.
+//
+// Roles (stored in the "members" collection, one document per email):
+//   Owner       – the email below. Everything, including managing the team.
+//   editor      – accountant/partner. All books, Credit & Debit, company settings.
+//   contributor – sales staff. Invoices, quotations, bills, customers and vendors only.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && myEmail() == 'owner@example.com';
+    }
+    function myRole() {
+      let path = /databases/$(database)/documents/members/$(myEmail());
+      return exists(path) ? get(path).data.role : 'none';
+    }
+    function isEditor() {
+      return isOwner() || (signedIn() && myRole() == 'editor');
+    }
+    function isMember() {
+      return isEditor() || (signedIn() && myRole() == 'contributor');
+    }
+
+    // Team list: the owner manages it; editors can see it; everyone can check their own entry.
+    match /members/{email} {
+      allow read: if signedIn() && (isEditor() || email == myEmail());
+      allow write: if isOwner()
+        && request.resource.data.role in ['editor', 'contributor'];
+      allow delete: if isOwner();
+    }
+
+    // Company details (bank, GSTIN, opening balances): everyone on the team reads, editors change.
+    match /companies/{id} {
+      allow read: if isMember();
+      allow write: if isEditor();
+    }
+
+    // Customers, vendors, invoices, quotations, bills: the whole team.
+    match /parties/{id} {
+      allow read, write: if isMember();
+    }
+    match /docs/{id} {
+      allow read, write: if isMember();
+    }
+
+    // Credit & Debit (cash and bank book): owner and editors only.
+    match /payments/{id} {
+      allow read, write: if isEditor();
+    }
+  }
+}
