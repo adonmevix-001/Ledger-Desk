@@ -13,7 +13,11 @@ It's a plain website (HTML, CSS and JavaScript, no build step), so it runs on **
 
 ---
 
-## Source layout\n\nThe root-level files are the canonical app served by GitHub Pages. Older uploaded copies are retained in their original folders for reference; edit and deploy the root-level files only.\n\n## What's in this repo
+## Source layout
+
+The root-level files are the canonical app served by GitHub Pages. Older uploaded copies are retained in their original folders for reference; edit and deploy the root-level files only.
+
+## What's in this repo
 
 | File | What it is |
 |---|---|
@@ -30,7 +34,11 @@ It's a plain website (HTML, CSS and JavaScript, no build step), so it runs on **
 
 ---
 
-## 1. Repository layout\n\nKeep `index.html`, `config.js`, `firestore.rules`, `css/` and `js/` at the repository root. GitHub Pages must publish the root folder, not an uploaded subfolder.\n\n## 2. Turn on GitHub Pages
+## 1. Repository layout
+
+Keep `index.html`, `config.js`, `firestore.rules`, `css/` and `js/` at the repository root. GitHub Pages must publish the root folder, not an uploaded subfolder.
+
+## 2. Turn on GitHub Pages
 
 1. Open the repo and go to **Settings → Pages**.
 2. Under **Build and deployment**, choose **Deploy from a branch**. Pick branch `main` and folder `/ (root)`, then click **Save**. The root `index.html` is the Pages entry point.
