@@ -1,0 +1,145 @@
+rules_version = '2';
+
+// LedgerDesk rules. Replace the owner email before publishing these rules.
+// Team membership is shared across all companies in this Firebase project.
+// Contributors can create and edit drafts, but cannot change issued documents
+// or access payment records. Only the owner manages team membership.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && myEmail() == 'owner@example.com';
+    }
+    function myRole() {
+      let path = /databases/$(database)/documents/members/$(myEmail());
+      return exists(path) ? get(path).data.role : 'none';
+    }
+    function isEditor() {
+      return isOwner() || (signedIn() && myRole() == 'editor');
+    }
+    function isContributor() {
+      return signedIn() && myRole() == 'contributor';
+    }
+    function isMember() {
+      return isEditor() || isContributor();
+    }
+    function companyExists(companyId) {
+      return companyId is string &&
+        exists(/databases/$(database)/documents/companies/$(companyId));
+    }
+    function validDocument(data) {
+      return data.companyId is string &&
+        data.type in ['invoice', 'quotation', 'bill', 'purchase'] &&
+        data.number is string && data.number.size() > 0 && data.number.size() <= 40 &&
+        data.status in ['draft', 'final', 'sent', 'accepted', 'declined', 'cancelled'] &&
+        data.total is number && data.total >= 0 &&
+        data.paid is number && data.paid >= 0 && data.paid <= data.total;
+    }
+    function contributorDraftUpdate() {
+      return isContributor() &&
+        resource.data.status == 'draft' &&
+        request.resource.data.status in ['draft', 'final', 'sent', 'accepted', 'declined'] &&
+        request.resource.data.companyId == resource.data.companyId &&
+        request.resource.data.type == resource.data.type &&
+        request.resource.data.number == resource.data.number &&
+        request.resource.data.paid == resource.data.paid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.createdBy == resource.data.createdBy;
+    }
+    function hasNumberReservation(data, documentId) {
+      let path = /databases/$(database)/documents/numberReservations/$(data.numberReservationId);
+      return data.numberReservationId is string &&
+        existsAfter(path) &&
+        getAfter(path).data.companyId == data.companyId &&
+        getAfter(path).data.type == data.type &&
+        getAfter(path).data.number == data.number &&
+        getAfter(path).data.claimed == true &&
+        getAfter(path).data.documentId == documentId;
+    }
+
+    match /members/{email} {
+      allow read: if signedIn() && (isEditor() || email == myEmail());
+      allow create, update: if isOwner() &&
+        request.resource.data.role in ['editor', 'contributor'];
+      allow delete: if isOwner();
+    }
+
+    match /companies/{id} {
+      allow read: if isMember();
+      allow create, update: if isEditor();
+      allow delete: if isOwner();
+    }
+
+    match /parties/{id} {
+      allow read: if isMember();
+      allow create: if isMember() && companyExists(request.resource.data.companyId);
+      allow update: if isMember() &&
+        request.resource.data.companyId == resource.data.companyId &&
+        companyExists(request.resource.data.companyId);
+      allow delete: if isEditor();
+    }
+
+    match /docs/{id} {
+      allow read: if isMember();
+      allow create: if isMember() &&
+        companyExists(request.resource.data.companyId) &&
+        validDocument(request.resource.data) &&
+        hasNumberReservation(request.resource.data, id) &&
+        (isEditor() || request.resource.data.paid == 0);
+      allow update: if request.resource.data.companyId == resource.data.companyId &&
+        companyExists(request.resource.data.companyId) &&
+        validDocument(request.resource.data) &&
+        (request.resource.data.number == resource.data.number || hasNumberReservation(request.resource.data, id)) &&
+        (isEditor() || contributorDraftUpdate());
+      allow delete: if isEditor() ||
+        (isContributor() && resource.data.status == 'draft');
+    }
+
+    match /payments/{id} {
+      allow read: if isEditor();
+      allow create: if isEditor() &&
+        companyExists(request.resource.data.companyId) &&
+        request.resource.data.dir in ['in', 'out'] &&
+        request.resource.data.amount is number &&
+        request.resource.data.amount > 0 &&
+        request.resource.data.account is string;
+      allow update: if false;
+      allow delete: if isEditor();
+    }
+
+    match /sequences/{id} {
+      allow read: if isMember();
+      allow create, update: if isMember() &&
+        companyExists(request.resource.data.companyId) &&
+        request.resource.data.value is number &&
+        request.resource.data.value >= 0 &&
+        request.resource.data.type in ['invoice', 'quotation', 'bill', 'purchase'];
+      allow delete: if false;
+    }
+
+    match /numberReservations/{id} {
+      allow read: if isMember();
+      allow create: if isMember() &&
+        companyExists(request.resource.data.companyId) &&
+        request.resource.data.type in ['invoice', 'quotation', 'bill', 'purchase'] &&
+        request.resource.data.number is string &&
+        request.resource.data.number.size() > 0 &&
+        request.resource.data.number.size() <= 40 &&
+        request.resource.data.claimed == false;
+      allow update: if isMember() &&
+        resource.data.claimed == false &&
+        request.resource.data.claimed == true &&
+        request.resource.data.companyId == resource.data.companyId &&
+        request.resource.data.type == resource.data.type &&
+        request.resource.data.number == resource.data.number &&
+        request.resource.data.documentId is string;
+      allow delete: if false;
+    }
+  }
+}
