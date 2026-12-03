@@ -62,6 +62,38 @@ service cloud.firestore {
         getAfter(path).data.claimed == true &&
         getAfter(path).data.documentId == documentId;
     }
+    function linkedPaymentIsValid(data) {
+      return !('docId' in data) || data.docId == '' ||
+        (
+          data.docId is string &&
+          exists(/databases/$(database)/documents/docs/$(data.docId)) &&
+          get(/databases/$(database)/documents/docs/$(data.docId)).data.companyId == data.companyId &&
+          get(/databases/$(database)/documents/docs/$(data.docId)).data.status != 'draft' &&
+          get(/databases/$(database)/documents/docs/$(data.docId)).data.status != 'cancelled' &&
+          get(/databases/$(database)/documents/docs/$(data.docId)).data.type != 'quotation' &&
+          data.amount <= get(/databases/$(database)/documents/docs/$(data.docId)).data.total -
+                         get(/databases/$(database)/documents/docs/$(data.docId)).data.paid &&
+          getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.paid ==
+            get(/databases/$(database)/documents/docs/$(data.docId)).data.paid + data.amount &&
+          (
+            (get(/databases/$(database)/documents/docs/$(data.docId)).data.type == 'purchase' && data.dir == 'out') ||
+            (get(/databases/$(database)/documents/docs/$(data.docId)).data.type in ['invoice', 'bill'] && data.dir == 'in')
+          )
+        ) ||
+        (
+          data.docId is string &&
+          !exists(/databases/$(database)/documents/docs/$(data.docId)) &&
+          existsAfter(/databases/$(database)/documents/docs/$(data.docId)) &&
+          getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.companyId == data.companyId &&
+          getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.type != 'quotation' &&
+          getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.total == data.amount &&
+          getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.paid == data.amount &&
+          (
+            (getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.type == 'purchase' && data.dir == 'out') ||
+            (getAfter(/databases/$(database)/documents/docs/$(data.docId)).data.type in ['invoice', 'bill'] && data.dir == 'in')
+          )
+        );
+    }
 
     match /members/{email} {
       allow read: if signedIn() && (isEditor() || email == myEmail());
@@ -108,7 +140,8 @@ service cloud.firestore {
         request.resource.data.dir in ['in', 'out'] &&
         request.resource.data.amount is number &&
         request.resource.data.amount > 0 &&
-        request.resource.data.account is string;
+        request.resource.data.account is string &&
+        linkedPaymentIsValid(request.resource.data);
       allow update: if false;
       allow delete: if isEditor();
     }
